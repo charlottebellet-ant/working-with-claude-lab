@@ -13,6 +13,9 @@
   var DEFAULT_PRESET_DAYS = 30;
   var LATE_LIMIT = 20;
   var SVG_NS = 'http://www.w3.org/2000/svg';
+  var THEME_KEY = 'ops-theme';
+  var DEFAULT_THEME = 'dark';
+  var THEME_LABELS = { dark: 'Light theme', light: 'Dark theme' };
 
   // ---------- API client ----------
 
@@ -122,7 +125,8 @@
       chartOnTime: document.getElementById('chart-on-time'),
       chartTickets: document.getElementById('chart-tickets'),
       lateBody: document.getElementById('late-body'),
-      vendors: document.getElementById('vendors-list')
+      vendors: document.getElementById('vendors-list'),
+      themeToggle: document.getElementById('theme-toggle')
     };
 
     var state = {
@@ -136,7 +140,8 @@
       tickets: [],
       vendors: [],
       error: null,
-      vendorsError: null
+      vendorsError: null,
+      theme: DEFAULT_THEME
     };
 
     function svgEl(name, attrs, text) {
@@ -333,6 +338,66 @@
       return load(range.from, range.to);
     }
 
+    // ---------- Theme ----------
+    // Colours live in style.css as CSS variables keyed on <html data-theme>. Dark is the
+    // default whatever the OS prefers (TODO-231, AC-4); only 'light' or 'dark' is trusted
+    // from storage, and storage that throws (private mode, blocked) falls back silently.
+    // An inline script in index.html's <head> applies the stored value before first paint.
+
+    function storage() {
+      try {
+        return document.defaultView && document.defaultView.localStorage;
+      } catch (err) {
+        return null;
+      }
+    }
+
+    function validTheme(value) {
+      return THEME_LABELS.hasOwnProperty(value) ? value : DEFAULT_THEME;
+    }
+
+    function readStoredTheme() {
+      try {
+        return validTheme(storage() && storage().getItem(THEME_KEY));
+      } catch (err) {
+        return DEFAULT_THEME;
+      }
+    }
+
+    function applyTheme(theme) {
+      state.theme = theme;
+      document.documentElement.setAttribute('data-theme', theme);
+      if (els.themeToggle) {
+        els.themeToggle.textContent = THEME_LABELS[theme];
+        els.themeToggle.setAttribute('aria-label', 'Switch to ' + THEME_LABELS[theme].toLowerCase());
+      }
+    }
+
+    function toggleTheme() {
+      var next = state.theme === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      try {
+        if (storage()) {
+          storage().setItem(THEME_KEY, next);
+        }
+      } catch (err) {
+        // Not persisted; the theme still applies for this page view.
+      }
+    }
+
+    applyTheme(readStoredTheme());
+    if (els.themeToggle) {
+      els.themeToggle.addEventListener('click', toggleTheme);
+    }
+    // Keep other open windows (wall screen, second monitor) in step with a toggle made here.
+    if (document.defaultView) {
+      document.defaultView.addEventListener('storage', function (event) {
+        if (event.key === THEME_KEY) {
+          applyTheme(validTheme(event.newValue));
+        }
+      });
+    }
+
     els.form.addEventListener('submit', function (event) {
       event.preventDefault();
       state.preset = null;
@@ -359,6 +424,7 @@
       state: state,
       load: load,
       selectPreset: selectPreset,
+      toggleTheme: toggleTheme,
       api: api
     };
   }
