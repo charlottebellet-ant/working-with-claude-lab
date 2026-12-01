@@ -36,7 +36,8 @@ const REGISTERED_IDS = [
   'chart-tickets',
   'late-table',
   'late-body',
-  'vendors-list'
+  'vendors-list',
+  'theme-toggle'
 ];
 
 const TODAY = '2026-09-21';
@@ -157,9 +158,16 @@ function createFakeApi(overrides) {
 /**
  * Load the page and start the app against a fake API. `overrides` replaces any of the
  * fixtures by name (health, kpis, onTime, late, ticketsByCategory, vendors, failing).
+ * `options.storage` seeds localStorage (name -> value) before the app starts. localStorage
+ * and <html data-theme> are reset first, because they outlive the body swap below.
  * Returns { app, api, document, module } once the initial load has finished.
  */
-async function loadApp(overrides) {
+async function loadApp(overrides, options) {
+  localStorage.clear();
+  const storage = (options && options.storage) || {};
+  Object.keys(storage).forEach((key) => localStorage.setItem(key, storage[key]));
+  document.documentElement.removeAttribute('data-theme');
+
   const html = readIndexHtml();
   const bodyMatch = html.match(/<body>([\s\S]*)<\/body>/);
   document.body.innerHTML = bodyMatch[1].replace(/<script[^>]*><\/script>/g, '');

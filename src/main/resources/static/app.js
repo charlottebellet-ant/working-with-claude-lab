@@ -13,6 +13,8 @@
   var DEFAULT_PRESET_DAYS = 30;
   var LATE_LIMIT = 20;
   var SVG_NS = 'http://www.w3.org/2000/svg';
+  var THEME_KEY = 'ops-theme';
+  var DEFAULT_THEME = 'dark';
 
   // ---------- API client ----------
 
@@ -102,10 +104,56 @@
     return Math.round((parseIso(iso) - parseIso(today)) / 86400000);
   }
 
+  /** The theme you get by switching from this one. Anything unknown gives the default. */
+  function nextTheme(theme) {
+    if (theme === 'dark') {
+      return 'light';
+    }
+    if (theme === 'light') {
+      return 'dark';
+    }
+    return DEFAULT_THEME;
+  }
+
   // ---------- App ----------
 
   function initApp(document, fetchImpl) {
     var api = createApi(fetchImpl);
+
+    // ---------- Theme ----------
+
+    function readStoredTheme() {
+      try {
+        var stored = root.localStorage.getItem(THEME_KEY);
+        return stored === 'light' || stored === 'dark' ? stored : DEFAULT_THEME;
+      } catch (e) {
+        return DEFAULT_THEME;
+      }
+    }
+
+    function storeTheme(theme) {
+      try {
+        root.localStorage.setItem(THEME_KEY, theme);
+      } catch (e) {
+        // Storage can be blocked (private mode, quota). The theme still switches for this visit.
+      }
+    }
+
+    var themeToggle = document.getElementById('theme-toggle');
+
+    /** Colours come from CSS variables keyed on this attribute; nothing here knows a colour. */
+    function applyTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      themeToggle.textContent = nextTheme(theme) === 'dark' ? 'Dark theme' : 'Light theme';
+    }
+
+    applyTheme(readStoredTheme());
+
+    themeToggle.addEventListener('click', function () {
+      var next = nextTheme(document.documentElement.getAttribute('data-theme'));
+      applyTheme(next);
+      storeTheme(next);
+    });
 
     var els = {
       status: document.getElementById('status-line'),
@@ -372,7 +420,9 @@
     formatMoney: formatMoney,
     barWidths: barWidths,
     applyPreset: applyPreset,
-    daysUntil: daysUntil
+    daysUntil: daysUntil,
+    nextTheme: nextTheme,
+    DEFAULT_THEME: DEFAULT_THEME
   };
 
   if (typeof module !== 'undefined') {
