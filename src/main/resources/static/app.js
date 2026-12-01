@@ -13,6 +13,9 @@
   var DEFAULT_PRESET_DAYS = 30;
   var LATE_LIMIT = 20;
   var SVG_NS = 'http://www.w3.org/2000/svg';
+  var THEME_KEY = 'ops-theme';
+  var THEMES = ['light', 'dark'];
+  var DEFAULT_THEME = 'dark';
 
   // ---------- API client ----------
 
@@ -102,10 +105,26 @@
     return Math.round((parseIso(iso) - parseIso(today)) / 86400000);
   }
 
+  /**
+   * The theme to show: a valid stored choice wins, otherwise dark. The OS setting is
+   * deliberately ignored (TODO-231, AC-4). Colours live only in style.css; this only
+   * picks the data-theme value.
+   */
+  function resolveTheme(stored) {
+    return THEMES.indexOf(stored) !== -1 ? stored : DEFAULT_THEME;
+  }
+
+  function nextTheme(theme) {
+    return theme === 'dark' ? 'light' : 'dark';
+  }
+
   // ---------- App ----------
 
-  function initApp(document, fetchImpl) {
+  function initApp(document, fetchImpl, options) {
     var api = createApi(fetchImpl);
+    var opts = options || {};
+    var view = document.defaultView || {};
+    var storage = opts.storage !== undefined ? opts.storage : safeLocalStorage(view);
 
     var els = {
       status: document.getElementById('status-line'),
@@ -122,7 +141,8 @@
       chartOnTime: document.getElementById('chart-on-time'),
       chartTickets: document.getElementById('chart-tickets'),
       lateBody: document.getElementById('late-body'),
-      vendors: document.getElementById('vendors-list')
+      vendors: document.getElementById('vendors-list'),
+      themeToggle: document.getElementById('theme-toggle')
     };
 
     var state = {
@@ -136,7 +156,8 @@
       tickets: [],
       vendors: [],
       error: null,
-      vendorsError: null
+      vendorsError: null,
+      theme: null
     };
 
     function svgEl(name, attrs, text) {
@@ -169,6 +190,48 @@
 
     function setKpi(el, value) {
       el.querySelector('.kpi-value').textContent = value;
+    }
+
+    // ---------- Theme ----------
+
+    function readStoredTheme() {
+      try {
+        return storage ? storage.getItem(THEME_KEY) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function storeTheme(theme) {
+      try {
+        if (storage) {
+          storage.setItem(THEME_KEY, theme);
+        }
+      } catch (e) {
+        // Storage unavailable (private mode, quota): the theme still applies for this visit.
+      }
+    }
+
+    /**
+     * Set data-theme on <html>. The button is an action button whose label names the
+     * theme a click will give, so it deliberately has no aria-pressed: a changing label
+     * plus a pressed state would read as "Light theme, pressed" while dark is on.
+     */
+    function applyTheme(theme) {
+      state.theme = theme;
+      document.documentElement.setAttribute('data-theme', theme);
+      if (els.themeToggle) {
+        var next = nextTheme(theme);
+        els.themeToggle.textContent = next === 'dark' ? 'Dark theme' : 'Light theme';
+        els.themeToggle.setAttribute('title', 'Switch to the ' + next + ' theme');
+      }
+    }
+
+    function toggleTheme() {
+      var theme = nextTheme(state.theme);
+      applyTheme(theme);
+      storeTheme(theme);
+      return theme;
     }
 
     // ---------- Rendering ----------
@@ -345,6 +408,12 @@
       });
     });
 
+    // The theme does not depend on the API, so it is set up before the first request.
+    applyTheme(resolveTheme(readStoredTheme()));
+    if (els.themeToggle) {
+      els.themeToggle.addEventListener('click', toggleTheme);
+    }
+
     var ready = api.health().then(function (health) {
       state.today = health.today;
       var range = applyPreset(DEFAULT_PRESET_DAYS, state.today);
@@ -359,8 +428,17 @@
       state: state,
       load: load,
       selectPreset: selectPreset,
+      toggleTheme: toggleTheme,
       api: api
     };
+  }
+
+  function safeLocalStorage(view) {
+    try {
+      return view.localStorage || null;
+    } catch (e) {
+      return null;
+    }
   }
 
   // ---------- Exports ----------
@@ -372,7 +450,9 @@
     formatMoney: formatMoney,
     barWidths: barWidths,
     applyPreset: applyPreset,
-    daysUntil: daysUntil
+    daysUntil: daysUntil,
+    resolveTheme: resolveTheme,
+    nextTheme: nextTheme
   };
 
   if (typeof module !== 'undefined') {

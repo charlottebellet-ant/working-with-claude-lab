@@ -19,6 +19,7 @@ const REGISTERED_IDS = [
   'app-header',
   'app-title',
   'app-subtitle',
+  'theme-toggle',
   'range-form',
   'range-from',
   'range-to',
@@ -40,6 +41,7 @@ const REGISTERED_IDS = [
 ];
 
 const TODAY = '2026-09-21';
+const THEME_KEY = 'ops-theme';
 
 /** Fixtures shaped like the real API responses (numbers from the answer key written by tools/make_seed.py). */
 const FIXTURES = {
@@ -157,9 +159,20 @@ function createFakeApi(overrides) {
 /**
  * Load the page and start the app against a fake API. `overrides` replaces any of the
  * fixtures by name (health, kpis, onTime, late, ticketsByCategory, vendors, failing).
+ * `theme` sets up the theme: { stored, storage } (stored is written to localStorage
+ * first; storage replaces localStorage, e.g. with a stub that throws).
  * Returns { app, api, document, module } once the initial load has finished.
  */
 async function loadApp(overrides) {
+  // loadApp only replaces <body>, so reset the theme state that lives outside it.
+  document.documentElement.removeAttribute('data-theme');
+  window.localStorage.clear();
+  const theme = (overrides && overrides.theme) || {};
+  if (theme.stored !== undefined && theme.stored !== null) {
+    window.localStorage.setItem(THEME_KEY, theme.stored);
+  }
+  const options = { storage: theme.storage || window.localStorage };
+
   const html = readIndexHtml();
   const bodyMatch = html.match(/<body>([\s\S]*)<\/body>/);
   document.body.innerHTML = bodyMatch[1].replace(/<script[^>]*><\/script>/g, '');
@@ -169,7 +182,7 @@ async function loadApp(overrides) {
 
   jest.resetModules();
   const mod = require(APP_PATH);
-  const app = mod.initApp(document, api.fetchImpl);
+  const app = mod.initApp(document, api.fetchImpl, options);
   await app.ready;
   return { app, api, document, module: mod };
 }
@@ -183,6 +196,7 @@ module.exports = {
   REGISTERED_IDS,
   FIXTURES,
   TODAY,
+  THEME_KEY,
   loadApp,
   requireApp,
   createFakeApi,
