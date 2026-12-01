@@ -281,3 +281,96 @@ describe('chart text colours come from their own variables', () => {
     expect(css).toMatch(/\.header \.range-form\s*\{[^}]*margin-left:\s*auto/);
   });
 });
+
+describe('palette and fonts', () => {
+  const css = fs.readFileSync(CSS_PATH, 'utf8');
+  const page = readHtml();
+  const DARK = css.match(/:root,\s*\[data-theme="dark"\]\s*\{([^}]*)\}/);
+  const LIGHT = css.match(/\[data-theme="light"\]\s*\{([^}]*)\}/);
+
+  function readHtml() {
+    return fs.readFileSync(HTML_PATH, 'utf8');
+  }
+
+  function vars(block) {
+    const out = {};
+    block.replace(/(--[\w-]+)\s*:\s*([^;]+);/g, (_, name, value) => {
+      out[name] = value.trim().toLowerCase();
+    });
+    return out;
+  }
+
+  function luminance(hex) {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function contrast(a, b) {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  const PALETTE = {
+    'dusk blue': '#3d5a80',
+    'powder blue': '#98c1d9',
+    'light cyan': '#e0fbfc',
+    'burnt peach': '#ee6c4d',
+    'jet black': '#293241'
+  };
+
+  test.each(Object.entries(PALETTE))('%s (%s) is used in both themes', (_, hex) => {
+    expect(DARK[1].toLowerCase()).toContain(hex);
+    expect(LIGHT[1].toLowerCase()).toContain(hex);
+  });
+
+  test('every colour is a #rrggbb hex, so the contrast checks below can read it', () => {
+    for (const block of [DARK[1], LIGHT[1]]) {
+      for (const value of Object.values(vars(block))) {
+        expect(value).toMatch(/^#[0-9a-f]{6}$/);
+      }
+    }
+  });
+
+  const TEXT_PAIRS = [
+    ['--text', '--bg'], ['--text', '--surface'], ['--text', '--control-bg'], ['--text', '--control-hover'],
+    ['--text', '--chip-active-bg'], ['--text', '--renewal-bg'],
+    ['--text-secondary', '--bg'], ['--text-secondary', '--surface'],
+    ['--text-muted', '--bg'], ['--text-muted', '--surface'], ['--text-muted', '--renewal-bg'],
+    ['--heading', '--bg'], ['--heading', '--surface'],
+    ['--bar-label', '--surface'], ['--bar-value', '--surface'],
+    ['--error', '--bg'], ['--renewal-text', '--renewal-bg'],
+    ['--accent-text', '--accent'], ['--accent-text', '--accent-hover']
+  ];
+  const GRAPHIC_PAIRS = [['--bar', '--surface'], ['--bar-warn', '--surface']];
+
+  describe.each([['dark', DARK], ['light', LIGHT]])('%s theme contrast', (_, block) => {
+    const v = vars(block[1]);
+    test.each(TEXT_PAIRS)('text %s on %s is at least 4.5:1', (fg, bg) => {
+      expect(contrast(v[fg], v[bg])).toBeGreaterThanOrEqual(4.5);
+    });
+    test.each(GRAPHIC_PAIRS)('chart colour %s on %s is at least 3:1', (fg, bg) => {
+      expect(contrast(v[fg], v[bg])).toBeGreaterThanOrEqual(3);
+    });
+  });
+
+  test('index.html loads Michroma and Roboto from Google Fonts', () => {
+    const link = page.match(/<link[^>]+href="(https:\/\/fonts\.googleapis\.com\/css2\?[^"]+)"/);
+    expect(link).not.toBeNull();
+    expect(link[1]).toContain('family=Michroma');
+    expect(link[1]).toContain('family=Roboto');
+    expect(link[1]).toContain('display=swap');
+    expect(page).toContain('rel="preconnect" href="https://fonts.googleapis.com"');
+    expect(page).toMatch(/rel="preconnect" href="https:\/\/fonts\.gstatic\.com" crossorigin/);
+  });
+
+  test('body text is Roboto with a sans-serif fallback', () => {
+    const body = css.match(/\nbody\s*\{([^}]*)\}/)[1];
+    expect(body).toMatch(/font-family:\s*"Roboto",\s*sans-serif/);
+  });
+
+  test('titles are Michroma with a sans-serif fallback', () => {
+    const rule = css.match(/\.header h1,[^{]*\{([^}]*)\}/) || css.match(/\.header h1\s*\{([^}]*)\}/);
+    expect(rule).not.toBeNull();
+    expect(rule[1]).toMatch(/font-family:\s*"Michroma",\s*sans-serif/);
+  });
+});
