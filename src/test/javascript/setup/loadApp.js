@@ -19,6 +19,7 @@ const REGISTERED_IDS = [
   'app-header',
   'app-title',
   'app-subtitle',
+  'theme-toggle',
   'range-form',
   'range-from',
   'range-to',
@@ -163,6 +164,8 @@ async function loadApp(overrides) {
   const html = readIndexHtml();
   const bodyMatch = html.match(/<body>([\s\S]*)<\/body>/);
   document.body.innerHTML = bodyMatch[1].replace(/<script[^>]*><\/script>/g, '');
+  // jsdom keeps one document per test file, so clear any theme a previous test set.
+  document.documentElement.removeAttribute('data-theme');
 
   const api = createFakeApi(overrides);
   global.fetch = api.fetchImpl;

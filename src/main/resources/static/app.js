@@ -13,6 +13,9 @@
   var DEFAULT_PRESET_DAYS = 30;
   var LATE_LIMIT = 20;
   var SVG_NS = 'http://www.w3.org/2000/svg';
+  var THEME_KEY = 'ops-dashboard-theme';
+  var THEMES = ['light', 'dark'];
+  var DEFAULT_THEME = 'dark';
 
   // ---------- API client ----------
 
@@ -102,10 +105,64 @@
     return Math.round((parseIso(iso) - parseIso(today)) / 86400000);
   }
 
+  // ---------- Theme ----------
+  // Colours live in style.css only; JavaScript just sets data-theme on <html>.
+  // Dark is the default and the OS setting is deliberately ignored (TODO-231 AC-4).
+
+  /** A stored value if it is a known theme, otherwise the default (dark). */
+  function resolveTheme(stored) {
+    return THEMES.indexOf(stored) === -1 ? DEFAULT_THEME : stored;
+  }
+
+  function nextTheme(theme) {
+    return theme === 'light' ? 'dark' : 'light';
+  }
+
+  /** localStorage can be missing or throw (private windows, blocked site data). */
+  function storageOf(document) {
+    try {
+      return document.defaultView ? document.defaultView.localStorage : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function readStoredTheme(storage) {
+    try {
+      return storage ? storage.getItem(THEME_KEY) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveTheme(storage, theme) {
+    try {
+      if (storage) {
+        storage.setItem(THEME_KEY, theme);
+      }
+    } catch (e) {
+      // Not persisted; the toggle still works for this page view.
+    }
+  }
+
+  /** Set the theme on <html> and label the toggle with the theme a click will give. */
+  function applyTheme(document, theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    var button = document.getElementById('theme-toggle');
+    if (button) {
+      var next = nextTheme(theme);
+      var name = next === 'light' ? 'Light' : 'Dark';
+      button.textContent = name + ' theme';
+      button.setAttribute('aria-label', 'Switch to ' + next + ' theme');
+      button.setAttribute('title', 'Switch to ' + next + ' theme');
+    }
+  }
+
   // ---------- App ----------
 
   function initApp(document, fetchImpl) {
     var api = createApi(fetchImpl);
+    var storage = storageOf(document);
 
     var els = {
       status: document.getElementById('status-line'),
@@ -122,7 +179,8 @@
       chartOnTime: document.getElementById('chart-on-time'),
       chartTickets: document.getElementById('chart-tickets'),
       lateBody: document.getElementById('late-body'),
-      vendors: document.getElementById('vendors-list')
+      vendors: document.getElementById('vendors-list'),
+      themeToggle: document.getElementById('theme-toggle')
     };
 
     var state = {
@@ -136,8 +194,17 @@
       tickets: [],
       vendors: [],
       error: null,
-      vendorsError: null
+      vendorsError: null,
+      theme: resolveTheme(readStoredTheme(storage))
     };
+
+    applyTheme(document, state.theme);
+
+    function toggleTheme() {
+      state.theme = nextTheme(state.theme);
+      applyTheme(document, state.theme);
+      saveTheme(storage, state.theme);
+    }
 
     function svgEl(name, attrs, text) {
       var el = document.createElementNS(SVG_NS, name);
@@ -345,6 +412,10 @@
       });
     });
 
+    if (els.themeToggle) {
+      els.themeToggle.addEventListener('click', toggleTheme);
+    }
+
     var ready = api.health().then(function (health) {
       state.today = health.today;
       var range = applyPreset(DEFAULT_PRESET_DAYS, state.today);
@@ -359,6 +430,7 @@
       state: state,
       load: load,
       selectPreset: selectPreset,
+      toggleTheme: toggleTheme,
       api: api
     };
   }
@@ -372,13 +444,18 @@
     formatMoney: formatMoney,
     barWidths: barWidths,
     applyPreset: applyPreset,
-    daysUntil: daysUntil
+    daysUntil: daysUntil,
+    resolveTheme: resolveTheme,
+    nextTheme: nextTheme
   };
 
   if (typeof module !== 'undefined') {
     module.exports = exported;
   } else if (root.document) {
     root.OpsDashboard = exported;
+    // app.js is loaded in <head>: set the saved theme now, before the body paints.
+    root.document.documentElement.setAttribute(
+      'data-theme', resolveTheme(readStoredTheme(storageOf(root.document))));
     root.document.addEventListener('DOMContentLoaded', function () {
       root.OpsDashboard.app = initApp(root.document, root.fetch.bind(root));
     });
